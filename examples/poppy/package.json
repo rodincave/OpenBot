@@ -1,0 +1,13 @@
+{
+  "name": "@openbot/example-poppy",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --experimental-transform-types --test journey.integration.mjs"
+  },
+  "dependencies": {
+    "@descope/poppy-agent": "2.0.0",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}
