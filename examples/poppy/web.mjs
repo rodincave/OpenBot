@@ -59,8 +59,8 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
       }
       if (access && url.pathname.startsWith("/access/"))
         return await access.handle(req, res, url, done, read);
-      if (req.method === "GET" && Object.hasOwn(files, req.url)) {
-        const [file, type] = files[req.url];
+      if (req.method === "GET" && Object.hasOwn(files, url.pathname)) {
+        const [file, type] = files[url.pathname];
         const body = await readFile(new URL(`./dist/${file}`, import.meta.url));
         return res
           .writeHead(200, { "Content-Type": `${type}; charset=utf-8` })

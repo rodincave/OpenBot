@@ -34,7 +34,10 @@ async function call(path, { body, cookie, from = base } = {}) {
   return {
     status: res.statusCode,
     headers: res.headers,
-    body: text ? JSON.parse(text) : null,
+    body:
+      text && res.headers["content-type"]?.includes("application/json")
+        ? JSON.parse(text)
+        : text,
   };
 }
 
@@ -80,10 +83,15 @@ async function consent(scopes, decision = "approve") {
       .location,
     "/?access=expired",
   );
+  const returned = await call(path, { cookie });
   assert.equal(
-    (await call(path, { cookie })).headers.location,
+    returned.headers.location,
     decision === "approve" ? "/?access=connected" : "/?access=declined",
   );
+  const home = await call(returned.headers.location, { cookie });
+  assert.equal(home.status, 200);
+  assert.match(home.headers["content-type"], /text\/html/);
+  assert.match(home.body, /OpenBot/);
   assert.equal(
     (await call(path, { cookie })).headers.location,
     "/?access=expired",
