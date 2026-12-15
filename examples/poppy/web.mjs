@@ -7,11 +7,11 @@ import { createIdentity } from "./identity.mjs";
 import { fields } from "./run.mjs";
 import { start } from "./server.mjs";
 
-export async function startWeb(checkout, port = 0, publicOrigin) {
+export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
   if (publicOrigin && checkout)
     throw Error("Hosted mode excludes local fixtures");
   const identity = publicOrigin
-    ? await createIdentity(publicOrigin)
+    ? await createIdentity(publicOrigin, encoded)
     : undefined;
   let nextRun = 0;
   const connector = await start(checkout, 0, true, identity);
@@ -122,7 +122,9 @@ if (import.meta.main) {
     process.env.SOA_CHECKOUT,
     Number(process.env.PORT || process.env.HTTP_PORT || 39318),
     publicOrigin,
+    process.env.OPENBOT_SIGNING_KEY_P8,
   );
+  delete process.env.OPENBOT_SIGNING_KEY_P8;
   console.log("OpenBot PAP ·", app.url, "· MCP", app.mcp);
   process.once("SIGINT", app.close);
   process.once("SIGTERM", app.close);

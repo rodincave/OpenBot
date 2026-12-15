@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { once } from "node:events";
 import { request } from "node:http";
-import { correlate, matches } from "./identity.mjs";
+import { correlate, createIdentity, matches } from "./identity.mjs";
 import { openLab, origin } from "./lab.mjs";
 import { startWeb } from "./web.mjs";
 
 const host = "openbot.example";
 const base = `https://${host}`;
-const app = await startWeb(undefined, 0, base);
+const key = generateKeyPairSync("ec", { namedCurve: "prime256v1" })
+  .privateKey.export({ format: "der", type: "pkcs8" })
+  .toString("base64");
+await assert.rejects(createIdentity(base), /OPENBOT_SIGNING_KEY_P8/);
+await assert.rejects(createIdentity(base, "invalid"), /PKCS/);
+const app = await startWeb(undefined, 0, base, key);
 const realFetch = globalThis.fetch;
 let lab;
 async function call(path, data) {
@@ -25,7 +31,11 @@ async function call(path, data) {
 }
 try {
   assert.equal((await call("/health")).ok, true);
+  const other = await createIdentity(base, key);
+  for (const [path, doc] of other.documents)
+    assert.deepEqual(await call(path), JSON.parse(JSON.stringify(doc)));
   lab = await openLab(process.env.SOA_CHECKOUT, {
+    browser: true,
     fetchJson: async (url) => {
       assert.equal(new URL(url).origin, base);
       const doc = await call(new URL(url).pathname);
@@ -66,6 +76,19 @@ try {
     data.replay,
   );
   assert.equal(reads, 3);
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  const page = await call("/run", {
+    mode: "public",
+    domain: new URL(origin).host,
+    task: "Open product page",
+  });
+  console.log(
+    page.outcome,
+    page.steps.map((s) => [s.action, s.status]),
+    page.correlated,
+  );
+  assert.equal(page.outcome, "browser");
+  assert.equal(page.correlated, true);
 } finally {
   globalThis.fetch = realFetch;
   lab?.close();

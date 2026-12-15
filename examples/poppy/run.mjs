@@ -1,5 +1,6 @@
 import { discover } from "@descope/poppy-agent";
 import { z } from "zod";
+import { join, readProduct } from "./browser.mjs";
 import { correlate, snapshot } from "./identity.mjs";
 import { openLab, origin } from "./lab.mjs";
 import { listing, readMcp } from "./stock.mjs";
@@ -76,11 +77,12 @@ export async function run(input, checkout, identity) {
       const method = init.method ?? "GET";
       const metadata = documents.includes(url.pathname);
       const rpc = url.pathname === "/mcp";
+      const authorize = base === origin && url.pathname === `${join}/authorize`;
       const api = ["/api/private", "/api/public"].includes(url.pathname);
       if (
         url.href !== base + url.pathname ||
-        !(metadata || rpc || api) ||
-        method !== (rpc ? "POST" : "GET")
+        !(metadata || rpc || api || authorize) ||
+        method !== (rpc || authorize ? "POST" : "GET")
       )
         throw Error("Destination unavailable");
       const msg = rpc ? JSON.parse(init.body) : null;
@@ -94,12 +96,13 @@ export async function run(input, checkout, identity) {
         signal: timeout,
       };
       const res =
-        session && !metadata
+        session && !metadata && !authorize
           ? await session.fetch(url, { ...options, signedOut: true })
           : await fetch(url, options);
       steps.push({
         signed: Boolean(session && !metadata),
         action,
+        method,
         status: res.status,
         ms: Math.round(performance.now() - start),
       });
@@ -133,7 +136,15 @@ export async function run(input, checkout, identity) {
       return stop(
         "This site does not advertise the requested route. Try another capability.",
       );
-    if (report.selected.includes("Browser")) {
+    const browser = report.selected.includes("Browser");
+    if (
+      browser &&
+      !(
+        identity &&
+        base === origin &&
+        company.browserSessionEndpoint === origin + join
+      )
+    ) {
       report.outcome = "handoff";
       return stop(
         lab
@@ -149,6 +160,13 @@ export async function run(input, checkout, identity) {
         .anonymousUser(company)
         .session();
       report.signed = true;
+    }
+    if (browser) {
+      await readProduct(session, steps, timeout);
+      report.outcome = "browser";
+      return stop(
+        "OpenBot read Series A100 on the product page in an isolated browser.",
+      );
     }
     const privateRead = /reserv|réserv|private|pickup reference/i.test(task);
     for (const route of report.selected) {
@@ -209,7 +227,9 @@ export async function run(input, checkout, identity) {
       report.replay = await correlate(
         base,
         before,
-        steps.filter((s) => s.signed),
+        steps
+          .filter((s) => s.signed || s.channel)
+          .map((s) => ({ ...s, signed: Boolean(s.signed) })),
       );
       report.correlated = Boolean(report.replay);
     }

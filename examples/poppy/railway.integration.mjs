@@ -27,7 +27,7 @@ try {
   for (const [task, outcome, status] of [
     ["My reservation via MCP", "sign-in", 200],
     ["My reservation via API", "sign-in", 401],
-    ["Open product page", "handoff", 200],
+    ["Open product page", "browser", 200],
   ]) {
     await new Promise((resolve) => setTimeout(resolve, 2200));
     await page.getByRole("textbox", { name: "Task" }).fill(task);
@@ -38,15 +38,27 @@ try {
     assert.equal(report.outcome, outcome);
     assert.equal(report.steps.at(-1).status, status);
     await page.getByText(report.message, { exact: true }).waitFor();
+    if (outcome === "browser") {
+      assert.equal(report.correlated, true);
+      assert.deepEqual(
+        report.steps.slice(-4).map((x) => x.status),
+        [200, 204, 303, 200],
+      );
+      assert.equal(
+        await page
+          .getByRole("link", { name: "View matching SOA replay" })
+          .getAttribute("href"),
+        `https://journey.sonsofanton.com/replay#${report.replay}`,
+      );
+      if (process.env.BROWSER_SHOT)
+        await page.screenshot({
+          path: process.env.BROWSER_SHOT,
+          fullPage: true,
+        });
+    }
     if (outcome === "sign-in")
       assert.equal(report.steps.at(-1).challenge, true);
   }
-  const [tab] = await Promise.all([
-    page.waitForEvent("popup"),
-    page.getByRole("link").click(),
-  ]);
-  await tab.waitForLoadState("domcontentloaded");
-  assert.equal(tab.url(), "https://journey.sonsofanton.com/about");
 } finally {
   await browser.close();
 }

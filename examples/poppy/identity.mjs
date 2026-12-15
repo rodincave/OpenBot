@@ -1,20 +1,36 @@
+import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { clientMetadata, jwks, PoppyAgent } from "@descope/poppy-agent";
-export async function createIdentity(publicOrigin) {
+export async function createIdentity(publicOrigin, encoded) {
   const url = new URL(publicOrigin);
   if (url.origin !== publicOrigin || url.protocol !== "https:")
     throw Error("PUBLIC_ORIGIN must be a bare HTTPS origin");
-  const { privateKey, publicKey } = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign", "verify"],
-  );
-  const kid = crypto.randomUUID();
-  const clientId = `${publicOrigin}/agent.json`;
+  if (!encoded) throw Error("Hosted mode requires OPENBOT_SIGNING_KEY_P8");
+  const der = Buffer.from(encoded, "base64");
+  const algorithm = { name: "ECDSA", namedCurve: "P-256" };
+  let privateKey, publicKey, kid;
+  try {
+    privateKey = await crypto.subtle.importKey("pkcs8", der, algorithm, false, [
+      "sign",
+    ]);
+    const spki = createPublicKey(
+      createPrivateKey({ key: der, type: "pkcs8", format: "der" }),
+    ).export({ format: "der", type: "spki" });
+    publicKey = await crypto.subtle.importKey("spki", spki, algorithm, true, [
+      "verify",
+    ]);
+    kid = createHash("sha256").update(spki).digest("base64url");
+  } catch {
+    throw Error("Expected a Base64 DER PKCS#8 P-256 signing key");
+  } finally {
+    der.fill(0);
+  }
+  const clientPath = `/agents/${kid}/agent.json`;
+  const clientId = publicOrigin + clientPath;
   const path = `/keys/${kid}.json`;
   const documents = new Map([
     [
-      "/agent.json",
+      clientPath,
       {
         ...clientMetadata({
           clientId,
@@ -26,6 +42,7 @@ export async function createIdentity(publicOrigin) {
     ],
     [path, await jwks([{ publicKey, kid }])],
   ]);
+  documents.set("/agent.json", documents.get(clientPath));
   return {
     documents,
     agent(base, signal, send) {
@@ -37,9 +54,16 @@ export async function createIdentity(publicOrigin) {
           if (url.href === `${base}/openapi.json`) return send(input, init);
           if (
             url.href !== base + url.pathname ||
-            !["/mcp", "/api/public", "/api/private"].includes(url.pathname)
+            ![
+              "/mcp",
+              "/api/public",
+              "/api/private",
+              "/poppy/1.0/browser-session/authorize",
+            ].includes(url.pathname)
           )
             throw Error("Unexpected signed destination");
+          if (url.pathname === "/poppy/1.0/browser-session/authorize")
+            return send(input, init);
           return fetch(input, { ...init, signal, redirect: "error" });
         },
       });
@@ -81,8 +105,8 @@ export function matches(before, after, steps) {
         .sort((a, b) => a.time - b.time)
         .every(
           (e, i) =>
-            e.channel === "verified signature" &&
-            e.signed &&
+            e.channel === (steps[i].channel ?? "verified signature") &&
+            e.signed === (steps[i].signed ?? true) &&
             !e.token &&
             e.action === steps[i].action &&
             e.status === steps[i].status,

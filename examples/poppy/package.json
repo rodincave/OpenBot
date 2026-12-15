@@ -17,11 +17,11 @@
     "react": "19",
     "react-dom": "19",
     "tailwind-merge": "3.6.0",
-    "zod": "4.6.7"
+    "zod": "4.6.7",
+    "playwright": "1.58.2"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.3",
-    "playwright": "1.58.2",
     "tailwindcss": "4.3.3",
     "vite": "8.4.2"
   }

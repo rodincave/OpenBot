@@ -52,7 +52,8 @@ export async function openLab(checkout, fixture) {
     if (
       url.origin !== origin ||
       (!fixture?.account &&
-        (req.headers.has("authorization") || req.headers.has("cookie")))
+        (req.headers.has("authorization") ||
+          (!fixture?.browser && req.headers.has("cookie"))))
     )
       throw new Error("Only the signed-out SOA Journey lab is allowed");
     const body = req.body ? Buffer.from(await req.arrayBuffer()) : undefined;

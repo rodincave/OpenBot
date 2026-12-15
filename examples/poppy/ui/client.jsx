@@ -30,7 +30,7 @@ function Result({ data }) {
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <span
           className={
-            data.outcome === "stock"
+            data.outcome === "stock" || data.outcome === "browser"
               ? "size-2 rounded-full bg-success"
               : "size-2 rounded-full bg-warning"
           }
@@ -38,6 +38,7 @@ function Result({ data }) {
         {
           {
             stock: "Stock checked",
+            browser: "Product page opened",
             handoff: "Browser handoff",
             "sign-in": "Sign-in required",
             incomplete: "Incomplete",
@@ -143,6 +144,7 @@ function Trace({ data, busy }) {
                 className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b border-border py-3 font-mono text-xs"
               >
                 <div className="min-w-0 break-all">
+                  {step.channel ? `${step.method} ` : ""}
                   {step.action}
                   {step.signed && (
                     <span className="ml-1 text-muted-foreground">signed</span>
@@ -178,7 +180,7 @@ function Trace({ data, busy }) {
             {data.mode === "public"
               ? data.signed
                 ? data.correlated
-                  ? "One new SOA session matches this sequence of verified requests. Public client IDs are masked."
+                  ? "One new SOA session matches this request sequence. Public client IDs are masked."
                   : "Signed requests sent. No unique match confirmed in the SOA feed."
                 : "HTTP status and duration from this run. No signed replay."
               : "✓ SOA verified the signature. Discovery requests are unsigned."}

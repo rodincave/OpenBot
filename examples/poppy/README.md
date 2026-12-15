@@ -12,7 +12,11 @@ Open http://127.0.0.1:39318/ and keep `journey.sonsofanton.com`. Click **Run tas
 The client discovers PAP 1.0, lists tools, calls `gpu_listing`, reads the HTTP API
 and compares the results. Try “My reservation via MCP” and “My reservation via API”.
 Both should ask for sign-in. MCP can return a tool error inside HTTP 200.
-“Open the product page” hands you a link. Following it does not join a PAP session.
+On hosted Journey, “Open the product page” starts fresh Chromium, authorizes
+the browser with a signed guest request, binds its cookie and reads the model
+from the product page. Only the Journey join form and product page are loaded.
+Scripts, redirects and other requests are blocked. Other browser routes offer
+a manual link. A manual visit does not join a PAP session.
 
 This standalone example uses the OpenBot UI components and evaluation MCP client
 to call the local `pap_journey` connector. Task selection uses keywords. It does
@@ -21,11 +25,11 @@ Only the listed SOA hosts and read-only operations are supported.
 
 - Local **Public sandbox** reads the live site unsigned.
 - **Signed local lab** requires `SOA_CHECKOUT` below. It uses a fresh local SOA server.
-- Railway signs guest reads with a server-only ephemeral key. The timeline
+- Railway signs guest reads with a dedicated server-side key. The timeline
   compares signed actions and statuses with new verified sessions in the public
   SOA feed for that case. A replay link requires one match twice within 3.5 seconds.
   This is correlation. The feed masks the client identity and concurrent runs
-  can prevent attribution. Private reads and joined browsers are fixture tests only.
+  can prevent attribution. Account access is limited to the isolated fixture test.
 
 ## Verify
 
@@ -45,7 +49,8 @@ node account.integration.mjs
 ```
 
 The hosted integration test routes SOA to loopback and checks key lookup,
-signature verification, delayed events and ambiguous matches.
+signature verification, stable identity across restarts, a real headless browser join,
+delayed events and ambiguous matches.
 The isolated account test uses Chromium to approve a fictional account, passes
 the intercepted redirect to the SDK, reads the private API and binds a browser
 to that session. It checks that the product page shows the same reservation.
@@ -58,9 +63,12 @@ The Dockerfile starts `node --experimental-transform-types web.mjs` in
 `/srv/examples/poppy`. Set `PORT=8080` or `HTTP_PORT=8080` and provide
 `RAILWAY_PUBLIC_DOMAIN` (hostname) or `PUBLIC_ORIGIN` (bare HTTPS origin).
 Check `/health`. Only the web listener binds all interfaces.
-The process publishes `/agent.json` and its public JWKS. Restarting rotates
-the in-memory key and cached metadata may take time to update. Keep one replica.
-Do not set `SOA_CHECKOUT` on Railway. No model or signing secrets are required.
+Set the service secret `OPENBOT_SIGNING_KEY_P8` to a dedicated P-256 private
+key encoded as Base64 PKCS#8 DER, without PEM headers. Never include it in
+the build context. The process imports a non-exportable signing key.
+`/agent.json` points to the canonical `/agents/<fingerprint>/agent.json` and
+public JWKS. Rotating the key changes both URLs. Keep one replica and leave
+`SOA_CHECKOUT` unset on Railway. No model credentials are required.
 
 ## Optional custom MCP connection
 
