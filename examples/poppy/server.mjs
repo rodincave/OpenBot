@@ -3,10 +3,10 @@ import { createServer } from "node:http";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { openLab } from "./lab.mjs";
+import { fields, run } from "./run.mjs";
 import { compareStock } from "./stock.mjs";
-
-export async function start(checkout, port = 0) {
-  const lab = await openLab(checkout);
+export async function start(checkout, port = 0, web = false, identity) {
+  const lab = checkout ? await openLab(checkout) : undefined;
   const http = createServer(async (req, res) => {
     if (
       req.headers.host !== `127.0.0.1:${http.address().port}` ||
@@ -28,37 +28,59 @@ export async function start(checkout, port = 0) {
       enableJsonResponse: true,
     });
     res.once("close", () => void server.close());
-    server.registerTool(
-      "pap_guest_stock",
-      {
-        description:
-          "Compare simulated Series A100 stock via MCP and HTTP API in one signed PAP guest session on the local Sons of Anton lab.",
-        annotations: {
-          readOnlyHint: true,
-          destructiveHint: false,
-          openWorldHint: false,
+    if (web)
+      server.registerTool(
+        "pap_journey",
+        {
+          description:
+            "Run a read-only guest task against a Sons of Anton sandbox.",
+          inputSchema: fields,
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            openWorldHint: true,
+          },
         },
-      },
-      async () => {
-        try {
-          const result = await compareStock(lab.agent);
+        async (input) => {
+          const result = await run(input, checkout, identity);
           return {
-            content: [{ type: "text", text: JSON.stringify(result) }],
+            content: [{ type: "text", text: result.message }],
             structuredContent: result,
           };
-        } catch {
-          return {
-            isError: true,
-            content: [
-              {
-                type: "text",
-                text: "Could not confirm matching stock through both SOA interfaces. Check discovery, session verification and the lab version.",
-              },
-            ],
-          };
-        }
-      },
-    );
+        },
+      );
+    if (lab)
+      server.registerTool(
+        "pap_guest_stock",
+        {
+          description:
+            "Compare simulated Series A100 stock via MCP and HTTP API in one signed PAP guest session on the local Sons of Anton lab.",
+          annotations: {
+            readOnlyHint: true,
+            destructiveHint: false,
+            openWorldHint: false,
+          },
+        },
+        async () => {
+          try {
+            const result = await compareStock(lab.agent);
+            return {
+              content: [{ type: "text", text: JSON.stringify(result) }],
+              structuredContent: result,
+            };
+          } catch {
+            return {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: "Could not confirm matching stock through both SOA interfaces. Check discovery, session verification and the lab version.",
+                },
+              ],
+            };
+          }
+        },
+      );
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res);
@@ -71,22 +93,24 @@ export async function start(checkout, port = 0) {
     http.listen(port, "127.0.0.1");
     await once(http, "listening");
   } catch (error) {
-    lab.close();
+    lab?.close();
     throw error;
   }
   return {
     url: `http://127.0.0.1:${http.address().port}/mcp`,
-    evidence: lab.evidence,
+    evidence: lab?.evidence,
     close() {
       http.close();
       http.closeAllConnections();
-      lab.close();
+      lab?.close();
     },
   };
 }
 
 if (import.meta.main) {
-  const app = await start(process.argv[2], 39317);
+  const checkout = process.argv[2] || process.env.SOA_CHECKOUT;
+  if (!checkout) throw Error("Provide a trusted Sons of Anton checkout path");
+  const app = await start(checkout, 39317);
   console.log("OpenBot custom MCP:", app.url);
   process.once("SIGINT", app.close);
   process.once("SIGTERM", app.close);

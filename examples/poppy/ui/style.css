@@ -1,0 +1,6 @@
+@import "tailwindcss" source(none);
+@import "../../../app/src/theme.css";
+@source "./client.jsx";
+@source "../../../app/src/components/ui/button.tsx";
+@source "../../../app/src/components/ui/input.tsx";
+@source "../../../app/src/components/ui/textarea.tsx";

@@ -1,11 +1,75 @@
-# Try a signed Personal Agent Protocol session in OpenBot
+# OpenBot PAP lab
+
+Try [the hosted client](https://openbot-poppy-demo-production.up.railway.app/)
+or run it from this directory with Node 24.12+ and Bun 1.3.6.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run web
+```
+
+Open http://127.0.0.1:39318/ and keep `journey.sonsofanton.com`. Click **Run task**.
+The client discovers PAP 1.0, lists tools, calls `gpu_listing`, reads the HTTP API
+and compares the results. Try “My reservation via MCP” and “My reservation via API”.
+Both should ask for sign-in. MCP can return a tool error inside HTTP 200.
+“Open the product page” hands you a link. Following it does not join a PAP session.
+
+This standalone example uses the OpenBot UI components and evaluation MCP client
+to call the local `pap_journey` connector. Task selection uses keywords. It does
+not run the full OpenBot chat stack or a language model. Use fictional data.
+Only the listed SOA hosts and read-only operations are supported.
+
+- Local **Public sandbox** reads the live site unsigned.
+- **Signed local lab** requires `SOA_CHECKOUT` below. It uses a fresh local SOA server.
+- Railway signs guest reads with a server-only ephemeral key. The timeline
+  compares signed actions and statuses with new verified sessions in the public
+  SOA feed for that case. A replay link requires one match twice within 3.5 seconds.
+  This is correlation. The feed masks the client identity and concurrent runs
+  can prevent attribution. Private reads and joined browsers are fixture tests only.
+
+## Verify
+
+```sh
+bun run build
+./node_modules/.bin/playwright install chromium webkit
+# Real network reads against SOA and the hosted demo
+LIVE=1 node --experimental-transform-types browser.integration.mjs
+node railway.integration.mjs
+# Local Journey checkout with dependencies installed
+export SOA_CHECKOUT=/absolute/path/to/sons-of-anton
+bun run test
+node --experimental-transform-types hosted.integration.mjs
+node --experimental-transform-types browser.integration.mjs
+WEBKIT=1 node --experimental-transform-types browser.integration.mjs
+node account.integration.mjs
+```
+
+The hosted integration test routes SOA to loopback and checks key lookup,
+signature verification, delayed events and ambiguous matches.
+The isolated account test uses Chromium to approve a fictional account, passes
+the intercepted redirect to the SDK, reads the private API and binds a browser
+to that session. It checks that the product page shows the same reservation.
+No real credentials or redirect handler are provided by the public demo.
+
+## Stage one Railway replica
+
+Run `sh stage.sh` and use only the printed directory as the Docker build context.
+The Dockerfile starts `node --experimental-transform-types web.mjs` in
+`/srv/examples/poppy`. Set `PORT=8080` or `HTTP_PORT=8080` and provide
+`RAILWAY_PUBLIC_DOMAIN` (hostname) or `PUBLIC_ORIGIN` (bare HTTPS origin).
+Check `/health`. Only the web listener binds all interfaces.
+The process publishes `/agent.json` and its public JWKS. Restarting rotates
+the in-memory key and cached metadata may take time to update. Keep one replica.
+Do not set `SOA_CHECKOUT` on Railway. No model or signing secrets are required.
+
+## Optional custom MCP connection
 
 Ask your Bot to compare the stock of a fictional GPU through two interfaces.
 The read-only `pap_guest_stock` tool opens a new anonymous [PAP 1.0 session](https://personalagentprotocol.org/docs/1.0/spec)
 for each call. It discovers Sons of Anton, calls `gpu_listing` over MCP, then reads
 the public HTTP API described by the site. It returns stock only if both agree.
 
-## Run locally
+### Run locally
 
 Use Node.js 24.12 or later in the 24.x line and Bun. This example requires a
 trusted local copy of the Sons of Anton Journey lab with its dependencies installed.
@@ -30,7 +94,7 @@ Keep the listener local. Stop it with Ctrl+C and remove the development setting 
 
 > Use pap_guest_stock. How many Series A100 GPUs are available? Do MCP and the API agree?
 
-## What the tests prove
+### What the connector tests prove
 
 The [OpenBot evaluation client](../business-intelligence/eval/mcp.ts) discovers the tool
 and calls it twice over HTTP. The lab checks the delegated signatures. Its event
@@ -41,5 +105,5 @@ with distinct visitors and sessions between calls. A separate test expects an HT
 The [Poppy SDK](https://github.com/descope/poppy-agent) handles discovery, key
 delegation and signing. The client identity and public key resolve in memory.
 The private key is ephemeral. The lab expects an explicit empty redirect list
-for this guest client. All Journey requests go over loopback, including discovery.
+for this guest client. In this connector test all Journey requests go over loopback, including discovery.
 There is no public replay, OAuth login, model invocation or browser control.

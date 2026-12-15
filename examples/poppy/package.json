@@ -4,10 +4,25 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
+    "build": "vite build",
+    "web": "bun run build && node --experimental-transform-types web.mjs",
     "test": "node --experimental-transform-types --test journey.integration.mjs"
   },
   "dependencies": {
+    "@base-ui/react": "1.9.0",
     "@descope/poppy-agent": "2.0.0",
-    "@modelcontextprotocol/sdk": "1.32.2"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "react": "19",
+    "react-dom": "19",
+    "tailwind-merge": "3.6.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.3",
+    "playwright": "1.58.2",
+    "tailwindcss": "4.3.3",
+    "vite": "8.4.2"
   }
 }

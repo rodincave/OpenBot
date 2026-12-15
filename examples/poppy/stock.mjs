@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { origin } from "./lab.mjs";
 
-function listing(value) {
+export function listing(value) {
   if (
     value?.model !== "Series A100" ||
     !Number.isSafeInteger(value.stock) ||
@@ -33,31 +33,10 @@ export async function compareStock(agent) {
   // Each OpenBot tool invocation is a separate guest. Both transports
   // use that one session, but the SDK signs every request independently.
   const session = agent.anonymousUser(company).session();
-  const mcp = new Client({ name: "openbot-poppy-guest", version: "0.1.0" });
   try {
-    await mcp.connect(
-      new StreamableHTTPClientTransport(new URL(endpoint), {
-        fetch: (url, init) => {
-          if (String(url) !== endpoint || init?.method !== "POST") {
-            throw new Error("Unexpected MCP destination or method");
-          }
-          return session.fetch(endpoint, { ...init, signedOut: true });
-        },
-      }),
+    const viaMcp = await readMcp(endpoint, (url, init) =>
+      session.fetch(url, { ...init, signedOut: true }),
     );
-    const { tools } = await mcp.listTools();
-    if (
-      !tools.some(
-        (t) => t.name === "gpu_listing" && t.annotations?.readOnlyHint === true,
-      )
-    ) {
-      throw new Error("SOA did not offer the read-only gpu_listing tool");
-    }
-    const result = await mcp.callTool({ name: "gpu_listing", arguments: {} });
-    const item = result.content?.[0];
-    if (result.isError || item?.type !== "text")
-      throw new Error("MCP stock lookup failed");
-    const viaMcp = listing(JSON.parse(item.text));
     const response = await session.fetch(`${origin}/api/public`, {
       signedOut: true,
     });
@@ -74,6 +53,42 @@ export async function compareStock(agent) {
     };
   } finally {
     session.end();
+  }
+}
+
+export async function readMcp(endpoint, send, privateRead = false) {
+  const name = privateRead ? "my_reservation" : "gpu_listing";
+  const mcp = new Client({ name: "openbot-poppy-guest", version: "0.1.0" });
+  try {
+    await mcp.connect(
+      new StreamableHTTPClientTransport(new URL(endpoint), {
+        fetch: (url, init) => {
+          if (String(url) !== endpoint || init?.method !== "POST") {
+            throw new Error("Unexpected MCP destination or method");
+          }
+          return send(endpoint, init);
+        },
+      }),
+    );
+    const { tools } = await mcp.listTools();
+    if (
+      !tools.some(
+        (t) => t.name === name && t.annotations?.readOnlyHint === true,
+      )
+    ) {
+      throw new Error("SOA did not offer the read-only gpu_listing tool");
+    }
+    const result = await mcp.callTool({ name: name, arguments: {} });
+    if (privateRead) {
+      if (result.isError && result._meta?.["mcp/www_authenticate"]?.length)
+        return { challenge: true };
+      throw new Error("Expected a sign-in challenge");
+    }
+    const item = result.content?.[0];
+    if (result.isError || item?.type !== "text")
+      throw new Error("MCP stock lookup failed");
+    return listing(JSON.parse(item.text));
+  } finally {
     await mcp.close();
   }
 }
