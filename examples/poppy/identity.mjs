@@ -43,8 +43,66 @@ export async function createIdentity(publicOrigin, encoded) {
     [path, await jwks([{ publicKey, kid }])],
   ]);
   documents.set("/agent.json", documents.get(clientPath));
+  const accountClientId = publicOrigin + `/agents/${kid}/access.json`;
+  const redirectUri = publicOrigin + "/access/callback";
+  documents.set(new URL(accountClientId).pathname, {
+    ...clientMetadata({
+      clientId: accountClientId,
+      clientName: "OpenBot access demo",
+      jwksUri: publicOrigin + path,
+    }),
+    redirect_uris: [redirectUri],
+  });
   return {
     documents,
+    account(origin, trace) {
+      const methods = new Map([
+        ["/.well-known/poppy.json", "GET"],
+        ["/.well-known/oauth-protected-resource", "GET"],
+        ["/.well-known/oauth-protected-resource/mcp", "GET"],
+        ["/.well-known/oauth-protected-resource/api/private", "GET"],
+        [
+          "/.well-known/oauth-protected-resource/poppy/1.0/browser-session/authorize",
+          "GET",
+        ],
+        ["/.well-known/oauth-authorization-server", "GET"],
+        ["/openapi.json", "GET"],
+        ["/oauth/par", "POST"],
+        ["/oauth/token", "POST"],
+        ["/oauth/revoke", "POST"],
+        ["/api/private", "GET"],
+        ["/mcp", "POST"],
+        ["/poppy/1.0/browser-session/authorize", "POST"],
+      ]);
+      return new PoppyAgent({
+        clientId: accountClientId,
+        redirectUri,
+        signingKey: { privateKey, kid },
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          const url = new URL(request.url);
+          if (
+            request.url !== origin + url.pathname ||
+            methods.get(url.pathname) !== request.method
+          )
+            throw Error("Account operation is outside the Journey allowlist");
+          const response = await fetch(request, {
+            redirect: "error",
+            signal: AbortSignal.any([
+              request.signal,
+              AbortSignal.timeout(8000),
+            ]),
+          });
+          trace.push({
+            action: url.pathname,
+            status: response.status,
+            signed: request.headers.has("poppy-session"),
+            authorized: request.headers.has("authorization"),
+          });
+          return response;
+        },
+      });
+    },
     agent(base, signal, send) {
       return new PoppyAgent({
         clientId,

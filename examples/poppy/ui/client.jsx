@@ -190,6 +190,251 @@ function Trace({ data, busy }) {
     </aside>
   );
 }
+const permissions = [
+  [
+    "sandbox:read",
+    "Read reservations",
+    "Access a fictional pickup reservation through MCP or HTTP.",
+  ],
+  [
+    "poppy:browser-sign-in",
+    "Sign in the agent’s browser",
+    "Open the account view in OpenBot’s isolated browser.",
+  ],
+];
+
+function AccountAccess() {
+  const [requested, setRequested] = useState(["sandbox:read"]);
+  const [granted, setGranted] = useState([]);
+  const [grantTrace, setGrantTrace] = useState([]);
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const message = {
+      connected: "Consent returned from Sons of Anton.",
+      declined: "Consent declined. The connection remains signed out.",
+      expired: "This sign-in request expired or belongs to another browser.",
+      failed: "Sons of Anton could not complete sign-in.",
+    }[url.searchParams.get("access")];
+    if (message) {
+      setNotice(message);
+      url.searchParams.delete("access");
+      window.history.replaceState(null, "", url);
+    }
+    fetch("/access/status")
+      .then((response) => {
+        if (!response.ok) throw Error();
+        return response.json();
+      })
+      .then((body) => {
+        setGranted(body.scopes);
+        setGrantTrace(body.trace);
+      })
+      .catch(() => setError("Could not check the connection."));
+  }, []);
+  async function send(path, body) {
+    setPending(true);
+    setResult(null);
+    setNotice("");
+    setError("");
+    try {
+      const response = await fetch("/access/" + path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        setError(payload.error || "Could not complete the request.");
+        if (payload.trace?.length) setResult({ trace: payload.trace });
+        return;
+      }
+      if (path === "start") {
+        window.location.assign(payload.url);
+      } else if (path === "disconnect") {
+        setGranted([]);
+        setGrantTrace([]);
+        setNotice(
+          payload.revoked
+            ? "Access revoked at Sons of Anton."
+            : "The connection has ended.",
+        );
+      } else {
+        setResult(payload);
+      }
+    } catch {
+      setError("Could not reach OpenBot.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <section
+      className="border-t border-border pt-6"
+      aria-labelledby="account-heading"
+    >
+      <h2 id="account-heading" className="text-lg font-semibold">
+        Account access
+      </h2>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">
+        Connect a Sons of Anton demo account to try scoped access. You approve
+        permissions on the company’s site.
+      </p>
+      {granted.length ? (
+        <>
+          <p className="mt-4 text-sm font-medium text-success">
+            Connected to Sons of Anton
+          </p>
+          <ul className="mt-2 divide-y divide-border rounded-lg border border-border bg-card">
+            {permissions.map(([scope, name]) => (
+              <li
+                key={scope}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+              >
+                <span>{name}</span>
+                <span className="font-mono text-xs text-muted-foreground">
+                  {granted.includes(scope) ? "Granted" : "Not granted"}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {grantTrace.length > 0 && (
+            <details className="mt-3 text-xs text-muted-foreground">
+              <summary className="cursor-pointer font-medium">
+                Sign-in trace
+              </summary>
+              <ol className="mt-2 space-y-1 font-mono">
+                {grantTrace.map((step, index) => (
+                  <li key={index}>
+                    {step.action} · {step.status}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          )}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => send("check", { route: "api" })}
+            >
+              Read via HTTP
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => send("check", { route: "mcp" })}
+            >
+              Read via MCP
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => send("check", { route: "browser" })}
+            >
+              Open signed-in browser
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={pending}
+              onClick={() => send("disconnect", {})}
+            >
+              Disconnect
+            </Button>
+          </div>
+        </>
+      ) : (
+        <fieldset className="mt-4 space-y-3" disabled={pending}>
+          <legend className="text-sm font-medium">Request permissions</legend>
+          {permissions.map(([scope, name, description]) => (
+            <label
+              className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-3 py-2 text-sm"
+              key={scope}
+            >
+              <input
+                type="checkbox"
+                className="mt-1 size-4 accent-primary"
+                checked={requested.includes(scope)}
+                onChange={(event) =>
+                  setRequested(
+                    event.target.checked
+                      ? [...requested, scope]
+                      : requested.filter((value) => value !== scope),
+                  )
+                }
+              />
+              <span>
+                <span className="font-medium">{name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {description}
+                </span>
+              </span>
+            </label>
+          ))}
+          <Button
+            type="button"
+            disabled={!requested.length || pending}
+            onClick={() => send("start", { scopes: requested })}
+          >
+            Connect Sons of Anton ↗
+          </Button>
+        </fieldset>
+      )}
+      <div aria-live="polite" className="text-sm">
+        {notice && <p className="mt-3 text-muted-foreground">{notice}</p>}
+        {error && (
+          <p role="alert" className="mt-3 text-destructive">
+            {error}
+          </p>
+        )}
+        {pending && (
+          <p className="mt-3 text-muted-foreground">
+            Waiting for Sons of Anton…
+          </p>
+        )}
+        {result?.result && (
+          <p className="mt-3 font-medium text-success">
+            {result.route === "browser"
+              ? "The joined browser read the account reservation."
+              : `Reservation read via ${result.route === "mcp" ? "MCP" : "HTTP"} · ${result.result.model} · Pickup ${result.result.pickup}`}
+          </p>
+        )}
+        {result?.trace?.length > 0 && (
+          <ol
+            className="mt-3 divide-y divide-border rounded-lg border border-border bg-card font-mono text-xs"
+            aria-label="Access request trace"
+          >
+            {result.trace.map((step, i) => (
+              <li
+                key={i}
+                className="flex flex-wrap justify-between gap-2 px-3 py-2"
+              >
+                <span>{step.action}</span>
+                <span className="text-muted-foreground">
+                  {step.authorized ? "OAuth + " : ""}
+                  {step.signed ? "Poppy · " : ""}
+                  {step.status}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function App() {
   const [hosted, setHosted] = useState(false),
     [local, setLocal] = useState(false),
@@ -345,7 +590,10 @@ function App() {
           )}
           {data && <Result data={data} />}
         </section>
-        <Trace data={data} busy={busy} />
+        <div className="min-w-0 space-y-8">
+          {hosted && <AccountAccess />}
+          <Trace data={data} busy={busy} />
+        </div>
       </div>
     </div>
   );

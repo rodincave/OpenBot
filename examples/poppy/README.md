@@ -11,7 +11,13 @@ bun run web
 Open http://127.0.0.1:39318/ and keep `journey.sonsofanton.com`. Click **Run task**.
 The client discovers PAP 1.0, lists tools, calls `gpu_listing`, reads the HTTP API
 and compares the results. Try “My reservation via MCP” and “My reservation via API”.
-Both should ask for sign-in. MCP can return a tool error inside HTTP 200.
+The task runner is a guest. Both reservation tasks should ask for sign-in. MCP can return a tool error inside HTTP 200.
+
+### Try account access on Railway
+
+Under **Account access**, choose **Read reservations**, **Sign in the agent’s browser**, or both. **Connect Sons of Anton** takes you to the company’s own demo sign-in and consent page. Use a fictional account. You can deny the request there. The panel shows the scopes that Sons of Anton actually grants and the PAR and token exchange statuses.
+
+**Read via HTTP** and **Read via MCP** require `sandbox:read`. **Open signed-in browser** requires `poppy:browser-sign-in` and uses a fresh browser on the server. Request one permission and try the other action to see the scope denial. **Disconnect** revokes the grant. Access is held in memory for up to 15 minutes, bound to a browser cookie, and cleared on service restart. The UI shows the demo pickup time and request statuses. Tokens, account identifiers and pickup references stay out of the UI and the public replay links.
 On hosted Journey, “Open the product page” starts fresh Chromium, authorizes
 the browser with a signed guest request, binds its cookie and reads the model
 from the product page. Only the Journey join form and product page are loaded.
@@ -29,7 +35,7 @@ Only the listed SOA hosts and read-only operations are supported.
   compares signed actions and statuses with new verified sessions in the public
   SOA feed for that case. A replay link requires one match twice within 3.5 seconds.
   This is correlation. The feed masks the client identity and concurrent runs
-  can prevent attribution. Account access is limited to the isolated fixture test.
+  can prevent attribution. The signed-in controls use a separate client ID and do not generate replay links.
 
 ## Verify
 
@@ -46,6 +52,7 @@ node --experimental-transform-types hosted.integration.mjs
 node --experimental-transform-types browser.integration.mjs
 WEBKIT=1 node --experimental-transform-types browser.integration.mjs
 node account.integration.mjs
+node --experimental-transform-types access.integration.mjs
 ```
 
 The hosted integration test routes SOA to loopback and checks key lookup,
@@ -54,7 +61,7 @@ delayed events and ambiguous matches.
 The isolated account test uses Chromium to approve a fictional account, passes
 the intercepted redirect to the SDK, reads the private API and binds a browser
 to that session. It checks that the product page shows the same reservation.
-No real credentials or redirect handler are provided by the public demo.
+The access integration test uses the deployed app’s routes against an isolated issuer. It verifies authorization in the initiating browser, declined consent, both scopes in isolation, access through HTTP, MCP and a joined browser, and disconnect.
 
 ## Stage one Railway replica
 

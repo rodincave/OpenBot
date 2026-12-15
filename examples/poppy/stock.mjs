@@ -56,7 +56,12 @@ export async function compareStock(agent) {
   }
 }
 
-export async function readMcp(endpoint, send, privateRead = false) {
+export async function readMcp(
+  endpoint,
+  send,
+  privateRead = false,
+  account = false,
+) {
   const name = privateRead ? "my_reservation" : "gpu_listing";
   const mcp = new Client({ name: "openbot-poppy-guest", version: "0.1.0" });
   try {
@@ -82,7 +87,10 @@ export async function readMcp(endpoint, send, privateRead = false) {
     if (privateRead) {
       if (result.isError && result._meta?.["mcp/www_authenticate"]?.length)
         return { challenge: true };
-      throw new Error("Expected a sign-in challenge");
+      const item = result.content?.[0];
+      if (account && !result.isError && item?.type === "text")
+        return reservation(JSON.parse(item.text));
+      throw new Error("Reservation unavailable");
     }
     const item = result.content?.[0];
     if (result.isError || item?.type !== "text")
@@ -91,4 +99,17 @@ export async function readMcp(endpoint, send, privateRead = false) {
   } finally {
     await mcp.close();
   }
+}
+
+export function reservation(value) {
+  if (
+    value?.model !== "Series A100" ||
+    value.simulated !== true ||
+    typeof value.pickup !== "string" ||
+    value.pickup.length > 90 ||
+    typeof value.reference !== "string" ||
+    !/^GPU-[a-z0-9-]{3,40}$/i.test(value.reference)
+  )
+    throw Error("Unexpected reservation");
+  return { model: value.model, pickup: value.pickup };
 }

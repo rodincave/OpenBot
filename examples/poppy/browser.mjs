@@ -5,7 +5,7 @@ export const join = "/poppy/1.0/browser-session";
 
 // Only three top-level requests are allowed, in order. Fulfil them through
 // server fetch with no automatic redirects, scripts, frames or asset traffic.
-export async function readProduct(session, steps, signal) {
+export async function readProduct(session, steps, signal, signedOut = true) {
   const browser = await chromium.launch({
     timeout: 7000,
     env: {
@@ -98,7 +98,7 @@ export async function readProduct(session, steps, signal) {
     await page.goto(origin + join);
     code = await page.locator('input[name="code"]').inputValue();
     if (!code || code.length > 1024) throw Error("Invalid join code");
-    await session.authorizeBrowserCode(code, { signedOut: true });
+    await session.authorizeBrowserCode(code, { signedOut });
     await Promise.all([
       page.waitForEvent("load"),
       page.locator("form button").click(),
@@ -111,6 +111,17 @@ export async function readProduct(session, steps, signal) {
       !(await page.locator("dd").allTextContents()).includes("Series A100")
     )
       throw Error("Unexpected product");
+    if (!signedOut) {
+      const heading = page.getByRole("heading", {
+        name: "My reservation",
+        exact: true,
+      });
+      const reference = heading.locator("+ p.rr-block");
+      if (!/^GPU-[a-z0-9-]{3,40}$/i.test(await reference.textContent()))
+        throw Error(
+          "Expected the signed-in demo reservation on the joined page",
+        );
+    }
   } finally {
     await browser.close();
   }

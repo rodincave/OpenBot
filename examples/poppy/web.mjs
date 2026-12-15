@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { z } from "zod";
 import { McpClient } from "../business-intelligence/eval/mcp.ts";
+import { createAccess } from "./access.mjs";
 import { createIdentity } from "./identity.mjs";
 import { fields } from "./run.mjs";
 import { start } from "./server.mjs";
@@ -13,6 +14,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
   const identity = publicOrigin
     ? await createIdentity(publicOrigin, encoded)
     : undefined;
+  const access = identity && createAccess(identity, publicOrigin);
   let nextRun = 0;
   const connector = await start(checkout, 0, true, identity);
   const bot = new McpClient(connector.url);
@@ -35,6 +37,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
       "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
     );
     res.setHeader("Cache-Control", "no-store");
+    res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-Content-Type-Options", "nosniff");
     if (req.method === "GET" && req.url === "/health")
       return done(200, { ok: true });
@@ -42,6 +45,20 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
     if (req.method === "GET" && identity?.documents.has(req.url))
       return done(200, identity.documents.get(req.url));
     try {
+      const webOrigin = publicOrigin ?? `http://${host}`;
+      const url = new URL(req.url, webOrigin);
+      if (url.origin !== webOrigin) return done(403, {});
+      async function read() {
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 2000)
+            throw new RangeError("Request body is too large");
+        }
+        return JSON.parse(raw);
+      }
+      if (access && url.pathname.startsWith("/access/"))
+        return await access.handle(req, res, url, done, read);
       if (req.method === "GET" && Object.hasOwn(files, req.url)) {
         const [file, type] = files[req.url];
         const body = await readFile(new URL(`./dist/${file}`, import.meta.url));
@@ -60,12 +77,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
         req.headers["content-type"] !== "application/json"
       )
         return done(403, {});
-      let raw = "";
-      for await (const chunk of req) {
-        raw += chunk;
-        if (raw.length > 2000) return done(413, {});
-      }
-      const parsed = z.object(fields).safeParse(JSON.parse(raw));
+      const parsed = z.object(fields).safeParse(await read());
       if (!parsed.success)
         return done(400, {
           error:
@@ -86,7 +98,11 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
       } finally {
         busy = false;
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SyntaxError || error instanceof RangeError)
+        return done(error instanceof RangeError ? 413 : 400, {
+          error: "Invalid request body.",
+        });
       return done(502, {
         error:
           "OpenBot could not finish the tool call. Check the lab path and try again.",
@@ -97,6 +113,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
   try {
     await once(server, "listening");
   } catch (err) {
+    access?.close();
     connector.close();
     throw err;
   }
@@ -104,6 +121,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
     url: `http://127.0.0.1:${server.address().port}`,
     mcp: connector.url,
     close() {
+      access?.close();
       server.close();
       server.closeAllConnections();
       connector.close();
