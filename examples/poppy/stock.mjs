@@ -61,8 +61,9 @@ export async function readMcp(
   send,
   privateRead = false,
   account = false,
+  operation,
 ) {
-  const name = privateRead ? "my_reservation" : "gpu_listing";
+  const name = operation ?? (privateRead ? "my_reservation" : "gpu_listing");
   const mcp = new Client({ name: "openbot-poppy-guest", version: "0.1.0" });
   try {
     await mcp.connect(
@@ -84,6 +85,13 @@ export async function readMcp(
       throw new Error("SOA did not offer the read-only gpu_listing tool");
     }
     const result = await mcp.callTool({ name: name, arguments: {} });
+    if (operation) {
+      if (result.isError && result._meta?.["mcp/www_authenticate"]?.length)
+        return { challenge: true };
+      if (result.isError || result.content[0]?.type !== "text")
+        throw Error("No tool result");
+      return JSON.parse(result.content[0].text);
+    }
     if (privateRead) {
       if (result.isError && result._meta?.["mcp/www_authenticate"]?.length)
         return { challenge: true };

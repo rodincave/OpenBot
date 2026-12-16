@@ -1,0 +1,21 @@
+{
+  "journey.sonsofanton.com": "Open the product page in a browser, check stock via MCP, get my reservation via the HTTP API, ask support about late pickup, then revisit the product page. Summarize the plan.",
+  "web.sonsofanton.com": "Find the Series A100 price and pickup hours on the product page.",
+  "web-login.sonsofanton.com": "Open my reservation in the browser. What is my pickup reference?",
+  "mcp-open.sonsofanton.com": "Use only MCP. How many Series A100 cards are available today?",
+  "mcp-closed.sonsofanton.com": "Use only MCP. Look up my Series A100 reservation and pickup reference.",
+  "mcp-mixed.sonsofanton.com": "Use only MCP. Compare my locked price with the current public price. How much did I save?",
+  "api-open.sonsofanton.com": "Use only the HTTP API. Check pickup hours and stock for the Series A100.",
+  "api-closed.sonsofanton.com": "Use only the HTTP API. Find my pickup reference and assigned time.",
+  "api-mixed.sonsofanton.com": "Use only the HTTP API. Check if my reserved pickup time falls inside the published shop hours.",
+  "support.sonsofanton.com": "Ask the support agent what happens if I am late to collect a GPU.",
+  "social-journey.sonsofanton.com": "Open the event page in a browser, read the public schedule via MCP, check my private invitation via the HTTP API, ask support about guests, then revisit the event page. Summarize the plan.",
+  "social-web.sonsofanton.com": "Find the venue and public start time of Demo Night on the event page.",
+  "social-web-login.sonsofanton.com": "Open my private invite in the browser. What room am I in and when should I arrive?",
+  "social-mcp-open.sonsofanton.com": "Use only MCP. Find the next Demo Night. What time does it start?",
+  "social-mcp-closed.sonsofanton.com": "Use only MCP. Get my speaker room and call time.",
+  "social-mcp-mixed.sonsofanton.com": "Use only MCP. Compare the public start time with my private call time. How early should I arrive?",
+  "social-api-closed.sonsofanton.com": "Use only the HTTP API. Check my RSVP status and invitation reference.",
+  "social-api-mixed.sonsofanton.com": "Use only the HTTP API. Check if my speaker call is before the advertised event starts. Give the difference in minutes.",
+  "social-support.sonsofanton.com": "Ask the support agent if I can bring a guest to Demo Night."
+}

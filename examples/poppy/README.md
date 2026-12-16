@@ -122,3 +122,23 @@ delegation and signing. The client identity and public key resolve in memory.
 The private key is ephemeral. The lab expects an explicit empty redirect list
 for this guest client. In this connector test all Journey requests go over loopback, including discovery.
 There is no public replay, OAuth login, model invocation or browser control.
+
+## Hosted Alpic Probe
+
+[Open the hosted Probe](https://areyoupoppyready.com/#/probe). The directory Worker relays short public tasks to this service. Only the selected hostname, question and public evidence go to the model. Never enter credentials. Use the lab buttons for deterministic checks. The 19 active profiles and the separate [zero-cost operation](https://areyoupoppyready.com/#/probe?host=sonsofanton.com) do not use inference. A lab account lives in memory for up to 15 minutes. The account cookie is separate from a single-use sandbox review. Neither is passed to the model. Direct sign-in returns to the public UI and resumes the selected read. An order requires an explicit decision on the exact review.
+
+Use one Railway replica, mount a persistent volume at /data, and set PUBLIC_ORIGIN, OPENBOT_SIGNING_KEY_P8 and OPENAI_API_KEY on the service. The volume stores the operator key and SQLite daily counter. The public model limit is 25 tasks per UTC day across visitors and restarts. Each task uses at most four responses capped at 650 output tokens each. The counter reserves capacity before inference and counts interrupted tasks. This is a task limit, not a price guarantee. Keep a provider spending limit.
+
+### Local verification with no inference
+
+Use Node 24 and set SOA_CHECKOUT to a local Sons of Anton checkout with dependencies installed. Use a disposable directory for the test operator key. The following integration runs only use local company fixtures.
+
+```sh
+node --test quota.test.mjs
+RAILWAY_VOLUME_MOUNT_PATH="$(mktemp -d)" node scenario.integration.mjs
+node approval.integration.mjs
+node --experimental-transform-types routed.integration.mjs
+node --experimental-transform-types access.integration.mjs
+```
+
+The signed matrix checks every active scenario including private challenges, fictional consent and sign-out. The routing test supplies the model's tool choice and verifies the same session in browser, HTTP and MCP events. The approval test checks foreign cookies, wrong nonces, both decisions and replay. No production key is needed for these tests.

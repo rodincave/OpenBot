@@ -1,3 +1,4 @@
+import { profile, checkScenario } from "./scenario.mjs";
 import { randomBytes } from "node:crypto";
 import { join, readProduct } from "./browser.mjs";
 import { origin } from "./lab.mjs";
@@ -21,7 +22,8 @@ function browserId(req) {
 
 export function createAccess(identity, publicOrigin) {
   const sessions = new Map();
-  let browserBusy = false;
+  let browserBusy = false,
+    nextLab = 0;
   const cleanup = setInterval(() => {
     for (const [id, entry] of sessions) {
       if (entry.expires > Date.now() || entry.busy) continue;
@@ -30,7 +32,10 @@ export function createAccess(identity, publicOrigin) {
     }
   }, 30_000).unref();
 
-  async function start(requested, send, res) {
+  async function start(requested, send, res, domain) {
+    const origin = domain
+      ? profile(domain).origin
+      : "https://journey.sonsofanton.com";
     if (
       !Array.isArray(requested) ||
       !requested.length ||
@@ -40,10 +45,16 @@ export function createAccess(identity, publicOrigin) {
     if (sessions.size >= 96)
       return send(429, { error: "Try again in a few minutes." });
     const id = randomBytes(32).toString("base64url");
-    const entry = { expires: Date.now() + duration, trace: [], busy: true };
+    const entry = {
+      domain,
+      origin,
+      expires: Date.now() + duration,
+      trace: [],
+      busy: true,
+    };
     sessions.set(id, entry);
     try {
-      const agent = identity.account(origin, entry.trace);
+      const agent = identity.account(origin, entry.trace, false, !!domain);
       const company = await agent.discover(origin);
       if (
         company.identifier !== origin ||
@@ -82,14 +93,21 @@ export function createAccess(identity, publicOrigin) {
       const entry = found?.expires > Date.now() ? found : undefined;
       if (req.method === "GET" && url.pathname === "/access/callback") {
         const back = (status) =>
-          res.writeHead(303, { Location: "/?access=" + status }).end();
+          entry?.domain
+            ? res
+                .writeHead(303, {
+                  Location:
+                    "/#/probe?host=" + entry.domain + "&access=" + status,
+                })
+                .end()
+            : res.writeHead(303, { Location: "/?access=" + status }).end();
         if (
           !entry?.state ||
           entry.busy ||
           url.searchParams.getAll("state").length !== 1 ||
           url.searchParams.get("state") !== entry.state ||
           url.searchParams.getAll("iss").length !== 1 ||
-          url.searchParams.get("iss") !== origin
+          url.searchParams.get("iss") !== entry.origin
         )
           return back("expired");
         entry.state = undefined;
@@ -108,6 +126,10 @@ export function createAccess(identity, publicOrigin) {
           entry.busy = false;
         }
       }
+      if (req.method === "GET" && url.pathname === "/access/lab-status")
+        return send(200, {
+          domain: entry?.user?.signedIn ? entry.domain : null,
+        });
       if (req.method === "GET" && url.pathname === "/access/status")
         return send(200, {
           scopes: entry?.user?.scope ?? [],
@@ -121,6 +143,45 @@ export function createAccess(identity, publicOrigin) {
         return send(403, {});
       if (entry?.busy)
         return send(409, { error: "Another access request is running." });
+      if (url.pathname === "/access/lab-start") {
+        const { domain } = await read();
+        const { scopes } = profile(domain);
+        if (entry?.user?.signedIn)
+          return send(409, {
+            error: "Disconnect your current lab account first.",
+          });
+        if (entry) sessions.delete(id);
+        return start(scopes, send, res, domain);
+      }
+      if (url.pathname === "/access/lab-run") {
+        const { domain, support } = await read();
+        const { origin } = profile(domain);
+        if (browserBusy || Date.now() < nextLab)
+          return send(429, { error: "The lab is busy. Try again shortly." });
+        browserBusy = true;
+        nextLab = Date.now() + 1800;
+        const connected = entry?.domain === domain && entry.user?.signedIn;
+        if (connected) entry.busy = true;
+        try {
+          const agent = identity.account(origin, [], true);
+          const user = connected
+            ? entry.user
+            : agent.anonymousUser(await agent.discover(origin));
+          const report = await checkScenario(domain, user, {
+            support: support === true,
+          });
+          return send(200, { ...report, connected: !!connected });
+        } catch (e) {
+          console.warn("Lab task failed", domain, e.name, e.code ?? "");
+          return send(502, {
+            error:
+              "The lab could not verify this scenario. No result was inferred.",
+          });
+        } finally {
+          browserBusy = false;
+          if (connected) entry.busy = false;
+        }
+      }
       if (url.pathname === "/access/start") {
         if (entry?.user?.signedIn)
           return send(409, {
@@ -147,6 +208,7 @@ export function createAccess(identity, publicOrigin) {
         res.setHeader("Set-Cookie", cookie("", 0));
         return send(200, { scopes: [], revoked });
       }
+      if (entry?.domain) return send(403, {});
       if (url.pathname !== "/access/check") return send(404, {});
       const { route } = await read();
       if (!["api", "mcp", "browser"].includes(route)) return send(400, {});

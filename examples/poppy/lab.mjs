@@ -8,6 +8,7 @@ import { clientMetadata, jwks, PoppyAgent } from "@descope/poppy-agent";
 export const origin = "https://journey.sonsofanton.com";
 
 export async function openLab(checkout, fixture) {
+  const origin = fixture?.origin ?? "https://journey.sonsofanton.com";
   if (!checkout)
     throw new Error(
       "Pass a trusted local Sons of Anton checkout as the first argument.",

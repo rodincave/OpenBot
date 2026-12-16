@@ -1,3 +1,5 @@
+import { approvals } from "./approval.mjs";
+import { lunaTask, taskInput } from "./luna.mjs";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -15,6 +17,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
     ? await createIdentity(publicOrigin, encoded)
     : undefined;
   const access = identity && createAccess(identity, publicOrigin);
+  const review = identity && approvals(identity);
   let nextRun = 0;
   const connector = await start(checkout, 0, true, identity);
   const bot = new McpClient(connector.url);
@@ -57,6 +60,43 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
         }
         return JSON.parse(raw);
       }
+      if (req.url === "/agent") {
+        if (
+          !identity ||
+          !process.env.OPENAI_API_KEY ||
+          !process.env.RAILWAY_VOLUME_MOUNT_PATH
+        )
+          return done(503, { error: "Inference is not enabled." });
+        if (
+          req.method !== "POST" ||
+          req.headers.origin !== "https://areyoupoppyready.com" ||
+          req.headers["content-type"] !== "application/json"
+        )
+          return done(403, { error: "Open the hosted Probe." });
+        const input = taskInput.safeParse(await read());
+        if (!input.success)
+          return done(400, {
+            error: "Choose a listed site and enter a short task.",
+          });
+        if (busy || Date.now() < nextRun)
+          return done(429, {
+            error: "Another check is running. Try again shortly.",
+          });
+        busy = true;
+        nextRun = Date.now() + 2000;
+        try {
+          const [status, body] = await lunaTask(input.data, bot);
+          return done(status, body);
+        } catch {
+          return done(502, {
+            error: "The task did not finish. No account actions were taken.",
+          });
+        } finally {
+          busy = false;
+        }
+      }
+      if (review && req.url === "/access/review")
+        return await review.handle(req, res, url, done, read);
       if (access && url.pathname.startsWith("/access/"))
         return await access.handle(req, res, url, done, read);
       if (req.method === "GET" && Object.hasOwn(files, url.pathname)) {
@@ -113,6 +153,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
   try {
     await once(server, "listening");
   } catch (err) {
+    review?.close();
     access?.close();
     connector.close();
     throw err;
@@ -121,6 +162,7 @@ export async function startWeb(checkout, port = 0, publicOrigin, encoded) {
     url: `http://127.0.0.1:${server.address().port}`,
     mcp: connector.url,
     close() {
+      review?.close();
       access?.close();
       server.close();
       server.closeAllConnections();

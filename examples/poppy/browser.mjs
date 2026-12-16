@@ -1,11 +1,18 @@
 import { chromium } from "playwright";
-import { origin } from "./lab.mjs";
 
 export const join = "/poppy/1.0/browser-session";
 
 // Only three top-level requests are allowed, in order. Fulfil them through
 // server fetch with no automatic redirects, scripts, frames or asset traffic.
-export async function readProduct(session, steps, signal, signedOut = true) {
+export async function readProduct(
+  session,
+  steps,
+  signal,
+  signedOut = true,
+  options = {},
+) {
+  const origin = options.origin ?? "https://journey.sonsofanton.com";
+  const fetch = options.send ?? globalThis.fetch;
   const browser = await chromium.launch({
     timeout: 7000,
     env: {
@@ -71,6 +78,21 @@ export async function readProduct(session, steps, signal, signedOut = true) {
           channel,
           ms: Math.round(performance.now() - start),
         });
+        if (options.expectChallenge && signedOut && path === "/about") {
+          const challenged =
+            response.status === 401 && response.headers.has("www-authenticate");
+          const login =
+            response.status === 303 &&
+            response.headers.get("location") === "/account";
+          await response.body?.cancel();
+          if (!cookie?.includes("__Host-poppy=") || (!challenged && !login))
+            return route.abort();
+          return route.fulfill({
+            status: 200,
+            body: "",
+            contentType: "text/plain",
+          });
+        }
         if (response.status !== (bound ? 303 : 200)) return route.abort();
         const safe = {
           "content-type": "text/html",
@@ -106,6 +128,25 @@ export async function readProduct(session, steps, signal, signedOut = true) {
     if (!(await context.cookies(origin)).some((c) => c.name === "__Host-poppy"))
       throw Error("Missing browser binding");
     await page.goto(`${origin}/about`);
+    if (options.expectChallenge && signedOut && !queue.length) return null;
+    if (options.origin) {
+      const text = (
+        (await page.locator("main").count())
+          ? await page.locator("#human main").innerText()
+          : await page.locator("body").innerText()
+      ).trim();
+      if (
+        queue.length ||
+        !text.includes(options.social ? "Demo Night" : "Series A100")
+      )
+        throw Error("Page did not match the scenario");
+      if (
+        !signedOut &&
+        !(options.social ? /HH-[A-Z0-9]+/ : /GPU-[A-Z0-9]+/).test(text)
+      )
+        throw Error("Private record missing");
+      return text.slice(0, 1200);
+    }
     if (
       queue.length ||
       !(await page.locator("dd").allTextContents()).includes("Series A100")

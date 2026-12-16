@@ -1,3 +1,4 @@
+import { setupOperator } from "./operator.mjs";
 import { createHash, createPrivateKey, createPublicKey } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { clientMetadata, jwks, PoppyAgent } from "@descope/poppy-agent";
@@ -53,9 +54,20 @@ export async function createIdentity(publicOrigin, encoded) {
     }),
     redirect_uris: [redirectUri],
   });
+  const operatorSignature = await setupOperator(publicOrigin, documents);
+  const probeId = "https://areyoupoppyready.com" + `/agents/${kid}/probe.json`;
+  const probeCallback = "https://areyoupoppyready.com/api/lab/callback";
+  documents.set(new URL(probeId).pathname, {
+    ...clientMetadata({
+      clientId: probeId,
+      clientName: "Alpic Personal Agent",
+      jwksUri: "https://areyoupoppyready.com" + path,
+    }),
+    redirect_uris: [probeCallback],
+  });
   return {
     documents,
-    account(origin, trace) {
+    account(origin, trace, guest = false, probe = false) {
       const methods = new Map([
         ["/.well-known/poppy.json", "GET"],
         ["/.well-known/oauth-protected-resource", "GET"],
@@ -70,22 +82,42 @@ export async function createIdentity(publicOrigin, encoded) {
         ["/oauth/par", "POST"],
         ["/oauth/token", "POST"],
         ["/oauth/revoke", "POST"],
+        ["/api/public", "GET"],
+        [
+          "/.well-known/oauth-protected-resource/poppy/1.0/conversations",
+          "GET",
+        ],
         ["/api/private", "GET"],
+        ["/poppy/1.0/conversations", "POST"],
         ["/mcp", "POST"],
         ["/poppy/1.0/browser-session/authorize", "POST"],
       ]);
+      const order = origin === "https://sonsofanton.com";
+      if (order) {
+        methods.set("/poppy/1.0/openapi.json", "GET");
+        methods.set("/poppy/1.0/tasks", "GET");
+        methods.set("/poppy/1.0/sandbox/orders", "POST");
+      }
       return new PoppyAgent({
-        clientId: accountClientId,
-        redirectUri,
+        extensions: order ? { operations: { version: "3" } } : undefined,
+        clientId: guest ? clientId : probe ? probeId : accountClientId,
+        redirectUri: guest ? undefined : probe ? probeCallback : redirectUri,
+        operatorSignature,
         signingKey: { privateKey, kid },
         fetch: async (input, init) => {
           const request = new Request(input, init);
           const url = new URL(request.url);
           if (
-            request.url !== origin + url.pathname ||
-            methods.get(url.pathname) !== request.method
+            (request.url !== origin + url.pathname &&
+              request.url !== origin + "/poppy/1.0/conversations?wait=2") ||
+            (methods.get(url.pathname) !== request.method &&
+              !(
+                /^\/poppy\/1\.0\/conversations\/[a-zA-Z0-9_-]{1,256}\/close$/.test(
+                  url.pathname,
+                ) && request.method === "POST"
+              ))
           )
-            throw Error("Account operation is outside the Journey allowlist");
+            throw Error("Unsupported lab path " + url.pathname);
           const response = await fetch(request, {
             redirect: "error",
             signal: AbortSignal.any([
@@ -93,8 +125,11 @@ export async function createIdentity(publicOrigin, encoded) {
               AbortSignal.timeout(8000),
             ]),
           });
+          if (trace.length >= 100) trace.shift();
           trace.push({
-            action: url.pathname,
+            action: url.pathname.endsWith("/close")
+              ? "Close conversation"
+              : url.pathname,
             status: response.status,
             signed: request.headers.has("poppy-session"),
             authorized: request.headers.has("authorization"),
@@ -106,9 +141,18 @@ export async function createIdentity(publicOrigin, encoded) {
     agent(base, signal, send) {
       return new PoppyAgent({
         clientId,
+        operatorSignature,
         signingKey: { privateKey, kid },
         fetch: async (input, init) => {
           const url = new URL(input);
+          if (base === "https://clerk.clerk.com") {
+            if (
+              url.href !== base + "/v1/poppy/browser_sessions/authorize" ||
+              init?.method !== "POST"
+            )
+              throw Error("Unsupported Clerk request");
+            return send(url.href, init);
+          }
           if (url.href === `${base}/openapi.json`) return send(input, init);
           if (
             url.href !== base + url.pathname ||

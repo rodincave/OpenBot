@@ -8,6 +8,6 @@ COPY --from=deps /srv/examples/poppy/node_modules ./node_modules
 COPY examples /srv/examples
 ENV NODE_ENV=production PLAYWRIGHT_BROWSERS_PATH=/opt/pw
 RUN ./node_modules/.bin/playwright install --with-deps chromium --only-shell && chmod -R a+rX /opt/pw
-USER node
+RUN mkdir -p /data && chown node:node /data
 EXPOSE 8080
-CMD ["node","--experimental-transform-types","web.mjs"]
+CMD ["sh","-c","chown node:node /data && exec setpriv --reuid=node --regid=node --init-groups node --experimental-transform-types web.mjs"]
